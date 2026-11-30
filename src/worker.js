@@ -234,6 +234,9 @@ async function ensureD1Schema(db) {
   try { await db.prepare("ALTER TABLE facility_settings ADD COLUMN cea_reg_no TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE patients ADD COLUMN technician TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE tenants ADD COLUMN modules TEXT DEFAULT 'NEURO,CLINICAL,PATHO,BIOCHEM'").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE patients ADD COLUMN report_status TEXT NOT NULL DEFAULT 'PENDING_TECH'").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_by TEXT DEFAULT ''").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_at TEXT DEFAULT ''").run(); } catch (_) {}
 
   // Ensure default primary tenant
   const now = new Date().toISOString();
@@ -435,7 +438,10 @@ async function getFullState(db, userRole = null, tenantId = 'default') {
     motorFindings: p.motor_findings,
     sensoryFindings: p.sensory_findings,
     fwavesFindings: p.fwaves_findings,
-    impression: p.impression
+    impression: p.impression,
+    reportStatus: p.report_status || 'PENDING_TECH',
+    approvedBy: p.approved_by || '',
+    approvedAt: p.approved_at || ''
   }));
 
   const ledgerList = (ledgerResult.results || []).map(l => ({
@@ -1014,6 +1020,7 @@ export default {
           env.DB.prepare("SELECT * FROM reporting_doctors WHERE tenant_id = ? ORDER BY created_at ASC").bind(tenantId).all()
         ]);
 
+        const isApproved = (matched.report_status === 'APPROVED');
         const patientRecord = {
           id: matched.id,
           token: matched.token,
@@ -1030,18 +1037,21 @@ export default {
           fee: matched.fee,
           payMode: matched.pay_mode,
           indication: matched.indication,
-          reportTitle: matched.report_title,
-          lblParam1: matched.lbl_param1,
-          lblParam2: matched.lbl_param2,
-          lblSec1: matched.lbl_sec1,
-          lblSec2: matched.lbl_sec2,
-          lblSec3: matched.lbl_sec3,
-          motorSampled: matched.motor_sampled,
-          sensorySampled: matched.sensory_sampled,
-          motorFindings: matched.motor_findings,
-          sensoryFindings: matched.sensory_findings,
-          fwavesFindings: matched.fwaves_findings,
-          impression: matched.impression
+          reportStatus: matched.report_status || 'PENDING_TECH',
+          approvedBy: isApproved ? (matched.approved_by || matched.reporting_doctor || '') : '',
+          approvedAt: isApproved ? (matched.approved_at || '') : '',
+          reportTitle: isApproved ? matched.report_title : '',
+          lblParam1: isApproved ? matched.lbl_param1 : '',
+          lblParam2: isApproved ? matched.lbl_param2 : '',
+          lblSec1: isApproved ? matched.lbl_sec1 : '',
+          lblSec2: isApproved ? matched.lbl_sec2 : '',
+          lblSec3: isApproved ? matched.lbl_sec3 : '',
+          motorSampled: isApproved ? matched.motor_sampled : '',
+          sensorySampled: isApproved ? matched.sensory_sampled : '',
+          motorFindings: isApproved ? matched.motor_findings : '',
+          sensoryFindings: isApproved ? matched.sensory_findings : '',
+          fwavesFindings: isApproved ? matched.fwaves_findings : '',
+          impression: isApproved ? matched.impression : ''
         };
 
         return jsonResponse({
@@ -1096,6 +1106,7 @@ export default {
           return jsonResponse({ error: 'Patient record not found.' }, 404);
         }
 
+        const isApproved = (matched.report_status === 'APPROVED');
         return jsonResponse({
           ok: true,
           patient: {
@@ -1114,18 +1125,21 @@ export default {
             fee: matched.fee,
             payMode: matched.pay_mode,
             indication: matched.indication,
-            reportTitle: matched.report_title,
-            lblParam1: matched.lbl_param1,
-            lblParam2: matched.lbl_param2,
-            lblSec1: matched.lbl_sec1,
-            lblSec2: matched.lbl_sec2,
-            lblSec3: matched.lbl_sec3,
-            motorSampled: matched.motor_sampled,
-            sensorySampled: matched.sensory_sampled,
-            motorFindings: matched.motor_findings,
-            sensoryFindings: matched.sensory_findings,
-            fwavesFindings: matched.fwaves_findings,
-            impression: matched.impression
+            reportStatus: matched.report_status || 'PENDING_TECH',
+            approvedBy: isApproved ? (matched.approved_by || matched.reporting_doctor || '') : '',
+            approvedAt: isApproved ? (matched.approved_at || '') : '',
+            reportTitle: isApproved ? matched.report_title : '',
+            lblParam1: isApproved ? matched.lbl_param1 : '',
+            lblParam2: isApproved ? matched.lbl_param2 : '',
+            lblSec1: isApproved ? matched.lbl_sec1 : '',
+            lblSec2: isApproved ? matched.lbl_sec2 : '',
+            lblSec3: isApproved ? matched.lbl_sec3 : '',
+            motorSampled: isApproved ? matched.motor_sampled : '',
+            sensorySampled: isApproved ? matched.sensory_sampled : '',
+            motorFindings: isApproved ? matched.motor_findings : '',
+            sensoryFindings: isApproved ? matched.sensory_findings : '',
+            fwavesFindings: isApproved ? matched.fwaves_findings : '',
+            impression: isApproved ? matched.impression : ''
           },
           settings: settingsRow ? {
             facilityName: settingsRow.facility_name,
@@ -1436,19 +1450,23 @@ export default {
           });
         }
 
-        // 4. Patients (with address & full defensive fallbacks)
+        // 4. Patients (with address, approval status & full defensive fallbacks)
         if (Array.isArray(body.patients)) {
+          const canApprove = (currentUser && (currentUser.role === 'DOCTOR' || currentUser.role === 'ADMIN'));
           body.patients.forEach(p => {
             if (!p || (!p.token && !p.name)) return;
             const pid = p.id || ('P' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+            let rStatus = String(p.reportStatus || 'PENDING_TECH').toUpperCase();
+            if (!['PENDING_TECH', 'PENDING_DOCTOR', 'APPROVED'].includes(rStatus)) rStatus = 'PENDING_TECH';
+            if (rStatus === 'APPROVED' && !canApprove) rStatus = 'PENDING_DOCTOR';
             stmts.push(env.DB.prepare(`
               INSERT INTO patients (
                 id, tenant_id, token, date, name, age, gender, phone, address, technician, ref_doctor, reporting_doctor,
                 modality, fee, doc_share, ref_share, net_lab, pay_mode, indication,
                 report_title, lbl_param1, lbl_param2, lbl_sec1, lbl_sec2, lbl_sec3,
                 motor_sampled, sensory_sampled, motor_findings, sensory_findings, fwaves_findings, impression,
-                created_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                report_status, approved_by, approved_at, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 token=excluded.token, date=excluded.date, name=excluded.name, age=excluded.age,
                 gender=excluded.gender, phone=excluded.phone, address=excluded.address, technician=excluded.technician, ref_doctor=excluded.ref_doctor,
@@ -1459,7 +1477,8 @@ export default {
                 lbl_sec1=excluded.lbl_sec1, lbl_sec2=excluded.lbl_sec2, lbl_sec3=excluded.lbl_sec3,
                 motor_sampled=excluded.motor_sampled, sensory_sampled=excluded.sensory_sampled,
                 motor_findings=excluded.motor_findings, sensory_findings=excluded.sensory_findings,
-                fwaves_findings=excluded.fwaves_findings, impression=excluded.impression
+                fwaves_findings=excluded.fwaves_findings, impression=excluded.impression,
+                report_status=excluded.report_status, approved_by=excluded.approved_by, approved_at=excluded.approved_at
             `).bind(
               pid, tenantId, String(p.token || '0'), String(p.date || now.split('T')[0]), String(p.name || 'Unnamed Patient'),
               Number(p.age) || 0, String(p.gender || 'Other'), String(p.phone || ''),
@@ -1468,7 +1487,8 @@ export default {
               String(p.payMode || 'UPI / QR'), String(p.indication || ''), String(p.reportTitle || 'NERVE CONDUCTION STUDIES REPORT'),
               String(p.lblParam1 || ''), String(p.lblParam2 || ''), String(p.lblSec1 || ''), String(p.lblSec2 || ''), String(p.lblSec3 || ''),
               String(p.motorSampled || ''), String(p.sensorySampled || ''), String(p.motorFindings || ''), String(p.sensoryFindings || ''),
-              String(p.fwavesFindings || ''), String(p.impression || ''), now
+              String(p.fwavesFindings || ''), String(p.impression || ''),
+              rStatus, String(p.approvedBy || ''), String(p.approvedAt || ''), now
             ));
           });
         }
@@ -1545,6 +1565,26 @@ export default {
         });
       }
 
+      // POST /api/patients/:id/approve - Approve & Release Report (Doctor or Admin Only)
+      if (url.pathname.startsWith('/api/patients/') && url.pathname.endsWith('/approve') && request.method === 'POST') {
+        const currentUser = await authenticateUser(request, env.DB);
+        if (!currentUser || (currentUser.role !== 'DOCTOR' && currentUser.role !== 'ADMIN')) {
+          return jsonResponse({ error: 'Only Consultant Doctor or Administrator can approve & release reports.' }, 403);
+        }
+        const tenantId = resolveTenantId(request, currentUser);
+        const id = url.pathname.split('/')[3];
+        const now = new Date().toISOString();
+        const approver = currentUser.fullName || currentUser.username || 'Consultant Doctor';
+
+        await env.DB.prepare(`
+          UPDATE patients
+          SET report_status = 'APPROVED', approved_by = ?, approved_at = ?
+          WHERE id = ? AND tenant_id = ?
+        `).bind(approver, now, id, tenantId).run();
+
+        return jsonResponse({ ok: true, reportStatus: 'APPROVED', approvedBy: approver, approvedAt: now, message: 'Report approved and released to Patient Portal!' });
+      }
+
       // POST /api/patients - Register or Update Patient
       if (url.pathname === '/api/patients' && request.method === 'POST') {
         const currentUser = await authenticateUser(request, env.DB);
@@ -1552,6 +1592,10 @@ export default {
         const p = await request.json();
         const now = new Date().toISOString();
         const id = p.id || ('P' + Date.now());
+        const canApprove = (currentUser && (currentUser.role === 'DOCTOR' || currentUser.role === 'ADMIN'));
+        let rStatus = String(p.reportStatus || 'PENDING_TECH').toUpperCase();
+        if (!['PENDING_TECH', 'PENDING_DOCTOR', 'APPROVED'].includes(rStatus)) rStatus = 'PENDING_TECH';
+        if (rStatus === 'APPROVED' && !canApprove) rStatus = 'PENDING_DOCTOR';
 
         await env.DB.prepare(`
           INSERT INTO patients (
@@ -1559,8 +1603,8 @@ export default {
             modality, fee, doc_share, ref_share, net_lab, pay_mode, indication,
             report_title, lbl_param1, lbl_param2, lbl_sec1, lbl_sec2, lbl_sec3,
             motor_sampled, sensory_sampled, motor_findings, sensory_findings, fwaves_findings, impression,
-            created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            report_status, approved_by, approved_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             token=excluded.token, date=excluded.date, name=excluded.name, age=excluded.age,
             gender=excluded.gender, phone=excluded.phone, address=excluded.address, technician=excluded.technician, ref_doctor=excluded.ref_doctor,
@@ -1571,7 +1615,8 @@ export default {
             lbl_sec1=excluded.lbl_sec1, lbl_sec2=excluded.lbl_sec2, lbl_sec3=excluded.lbl_sec3,
             motor_sampled=excluded.motor_sampled, sensory_sampled=excluded.sensory_sampled,
             motor_findings=excluded.motor_findings, sensory_findings=excluded.sensory_findings,
-            fwaves_findings=excluded.fwaves_findings, impression=excluded.impression
+            fwaves_findings=excluded.fwaves_findings, impression=excluded.impression,
+            report_status=excluded.report_status, approved_by=excluded.approved_by, approved_at=excluded.approved_at
         `).bind(
           id, tenantId, String(p.token || '0'), String(p.date || now.split('T')[0]), String(p.name || 'Unnamed Patient'),
           Number(p.age) || 0, String(p.gender || 'Other'), String(p.phone || ''),
@@ -1580,10 +1625,11 @@ export default {
           String(p.payMode || 'UPI / QR'), String(p.indication || ''), String(p.reportTitle || 'NERVE CONDUCTION STUDIES REPORT'),
           String(p.lblParam1 || ''), String(p.lblParam2 || ''), String(p.lblSec1 || ''), String(p.lblSec2 || ''), String(p.lblSec3 || ''),
           String(p.motorSampled || ''), String(p.sensorySampled || ''), String(p.motorFindings || ''), String(p.sensoryFindings || ''),
-          String(p.fwavesFindings || ''), String(p.impression || ''), now
+          String(p.fwavesFindings || ''), String(p.impression || ''),
+          rStatus, String(p.approvedBy || ''), String(p.approvedAt || ''), now
         ).run();
 
-        return jsonResponse({ ok: true, id, message: 'Patient saved to organization database.' });
+        return jsonResponse({ ok: true, id, reportStatus: rStatus, message: 'Patient saved to organization database.' });
       }
 
       // DELETE /api/patients/:id

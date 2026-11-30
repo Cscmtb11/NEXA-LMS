@@ -1169,8 +1169,11 @@
               <textarea id="writer-impression" rows="3" class="w-full bg-white border border-slate-300 rounded-xl p-3 font-bold text-slate-900"></textarea>
             </div>
 
-            <div class="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
-              <button type="submit" class="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold shadow-md">Save Findings to Cloudflare D1</button>
+            <div class="pt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100">
+              <button type="submit" class="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold shadow-md">Save &amp; Submit Findings</button>
+              <button type="button" id="btn-writer-approve" onclick="approvePatientReport(appState.selectedPatientForReport, true)" class="hidden px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md flex items-center gap-2 transition">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i> Approve &amp; Release Report
+              </button>
             </div>
           </form>
         </div>
@@ -1222,6 +1225,10 @@
             <span>Verified Patient Portal • Read-Only Official Record</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <span id="report-approval-badge" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Pending</span>
+            <button id="btn-approve-report" onclick="approvePatientReport(appState.selectedPatientForReport)" class="hidden px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Approve &amp; Release
+            </button>
             <button id="btn-report-apply-concern" onclick="applyConcernTemplateInPreview(appState.selectedPatientForReport)" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition flex items-center gap-1.5" title="Re-apply the concern template for this patient's modality">
               <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Apply Concern Template
             </button>
@@ -1231,12 +1238,55 @@
             <button id="btn-patient-receipt" onclick="printPatientReceipt(appState.selectedPatientForReport)" class="hidden px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
               <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Payment Receipt
             </button>
-            <button onclick="sendReportViaWhatsApp()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
+            <button id="btn-report-whatsapp" onclick="sendReportViaWhatsApp()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
               <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> Send WhatsApp Report
             </button>
-            <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
+            <button id="btn-report-print" onclick="window.print()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
               <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Official Report (PDF)
             </button>
+          </div>
+        </div>
+
+        <!-- PATIENT PORTAL LIVE PIPELINE STATUS CARD (Shown when report is not yet Doctor-approved) -->
+        <div id="patient-status-pipeline-card" class="hidden max-w-2xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-xl p-8 space-y-6">
+          <div class="text-center space-y-2">
+            <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+              <i data-lucide="clock" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-black text-slate-900">Clinical Report In Verification Pipeline</h3>
+            <p id="pt-pipeline-subtitle" class="text-xs text-slate-500">Your diagnostic report will be available to view &amp; download once reviewed and digitally approved by the Consultant Doctor.</p>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+            <div><span class="text-[10px] font-bold uppercase text-slate-400 block">Patient Name</span><span id="pt-pipe-name" class="font-bold text-slate-900">-</span></div>
+            <div><span class="text-[10px] font-bold uppercase text-slate-400 block">Token / Study</span><span id="pt-pipe-token" class="font-mono font-bold text-brand-700">-</span></div>
+            <div><span class="text-[10px] font-bold uppercase text-slate-400 block">Study Date</span><span id="pt-pipe-date" class="font-semibold text-slate-800">-</span></div>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+              <div class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">✓</div>
+              <div>
+                <p class="font-bold text-emerald-950">1. Registration &amp; Study Intake</p>
+                <p class="text-[11px] text-emerald-700">Completed and logged in diagnostic queue.</p>
+              </div>
+            </div>
+
+            <div id="pt-stage-tech" class="flex items-center gap-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300">
+              <div id="pt-stage-tech-icon" class="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold shrink-0">2</div>
+              <div>
+                <p id="pt-stage-tech-title" class="font-bold text-amber-950">2. Technician Desk &amp; Findings Entry</p>
+                <p id="pt-stage-tech-desc" class="text-[11px] text-amber-800">Currently pending at Technician Login.</p>
+              </div>
+            </div>
+
+            <div id="pt-stage-doc" class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 opacity-70">
+              <div id="pt-stage-doc-icon" class="w-7 h-7 rounded-full bg-slate-400 text-white flex items-center justify-center font-bold shrink-0">3</div>
+              <div>
+                <p id="pt-stage-doc-title" class="font-bold text-slate-800">3. Consultant Doctor Review &amp; Digital Approval</p>
+                <p id="pt-stage-doc-desc" class="text-[11px] text-slate-500">Waiting for Technician submission.</p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -4143,6 +4193,9 @@
         netLab: netLab,
         payMode: document.getElementById('in-paymode').value,
         indication: document.getElementById('in-indication').value.trim() || 'Standard diagnostic study',
+        reportStatus: 'PENDING_TECH',
+        approvedBy: '',
+        approvedAt: '',
         reportTitle: tpl.reportTitle,
         impression: tpl.impression || 'Findings within normal limits.'
       };
@@ -4246,7 +4299,16 @@
             <p class="text-[10px] text-slate-500">${p.age} yrs / ${p.gender} • ${p.phone}${p.address ? (' • ' + p.address) : ''}</p>
           </td>
           <td class="py-3 px-3 font-semibold text-slate-700">${p.refDoctor}</td>
-          <td class="py-3 px-3"><span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-[10px]">${p.modality}</span></td>
+          <td class="py-3 px-3">
+            <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-[10px]">${p.modality}</span>
+            <span class="block mt-1 text-[9px] font-bold ${
+              p.reportStatus === 'APPROVED' ? 'text-emerald-700' :
+              p.reportStatus === 'PENDING_DOCTOR' ? 'text-indigo-700' : 'text-amber-700'
+            }">${
+              p.reportStatus === 'APPROVED' ? '✅ Doctor Approved' :
+              p.reportStatus === 'PENDING_DOCTOR' ? '🩺 Pending Doctor' : '⏳ Pending Tech'
+            }</span>
+          </td>
           <td class="py-3 px-3 text-right font-mono font-bold">₹${Number(p.fee).toLocaleString('en-IN')}</td>
           <td class="py-3 px-3 text-right font-mono text-amber-700 font-semibold">₹${Number(p.docShare).toLocaleString('en-IN')}</td>
           <td class="py-3 px-3 text-right font-mono text-blue-700 font-semibold">₹${Number(p.refShare).toLocaleString('en-IN')}</td>
@@ -4868,6 +4930,13 @@
         return;
       }
 
+      const canApprove = (currentAuthUser?.role === 'DOCTOR' || currentAuthUser?.role === 'ADMIN');
+      const btnWriterApprove = document.getElementById('btn-writer-approve');
+      if (btnWriterApprove) {
+        if (canApprove) btnWriterApprove.classList.remove('hidden');
+        else btnWriterApprove.classList.add('hidden');
+      }
+
       document.getElementById('writer-title').value = p.reportTitle || (p.modality === 'EEG' ? 'EEG REPORT' : (p.isLab ? (p.modality + ' REPORT') : 'NERVE CONDUCTION STUDIES REPORT'));
       if (document.getElementById('writer-technician')) document.getElementById('writer-technician').value = p.technician || 'Mr Murtaza Amin';
 
@@ -5009,7 +5078,14 @@
         p.fwavesFindings = document.getElementById('writer-fwaves-findings').value;
       }
 
-      p.impression = document.getElementById('writer-impression').value;
+      const rawImp = document.getElementById('writer-impression').value;
+      p.impression = (isLabMode && rawImp.toLowerCase().includes('eps of sampled nerves'))
+        ? (MODALITY_TEMPLATES[getConcernTemplateKeyForPatient(p)]?.impression || "Investigation findings within normal biological reference intervals.")
+        : rawImp;
+
+      if (p.reportStatus !== 'APPROVED') {
+        p.reportStatus = 'PENDING_DOCTOR';
+      }
 
       saveState();
 
@@ -5019,8 +5095,72 @@
         body: JSON.stringify(p)
       }).catch(err => setCloudStatus('offline'));
 
-      showToast("Clinical report findings saved to Cloudflare D1!");
+      showToast(p.reportStatus === 'APPROVED' ? "Clinical report findings saved!" : "Findings saved & submitted to Consultant Doctor for approval!");
       switchTab('report');
+    }
+
+    async function approvePatientReport(id, saveWriterFirst = false) {
+      const p = appState.patients.find(x => x.id === id);
+      if (!p) return showToast("Please select an active patient first!", "error");
+
+      const role = String(currentAuthUser?.role || '').toUpperCase();
+      if (role !== 'DOCTOR' && role !== 'ADMIN') {
+        return showToast("Access Restricted: Only Consultant Doctor or Admin can approve reports.", "error");
+      }
+
+      if (saveWriterFirst) {
+        p.reportTitle = document.getElementById('writer-title').value;
+        if (document.getElementById('writer-technician')) p.technician = document.getElementById('writer-technician').value.trim() || 'Mr Murtaza Amin';
+        const isLabMode = document.getElementById('writer-lab-fields') && document.getElementById('writer-lab-fields').style.display !== 'none';
+        if (isLabMode) {
+          p.isLab = true;
+          p.labResults = collectWriterLabRows();
+          p.labNotes = document.getElementById('writer-lab-notes') ? document.getElementById('writer-lab-notes').value : '';
+        } else {
+          p.isLab = false;
+          p.lblParam1 = document.getElementById('lbl-writer-param1').innerText;
+          p.lblParam2 = document.getElementById('lbl-writer-param2').innerText;
+          p.lblSec1 = document.getElementById('lbl-writer-sec1').innerText;
+          p.lblSec2 = document.getElementById('lbl-writer-sec2').innerText;
+          p.lblSec3 = document.getElementById('lbl-writer-sec3').innerText;
+          p.motorSampled = document.getElementById('writer-motor-sampled').value;
+          p.sensorySampled = document.getElementById('writer-sensory-sampled').value;
+          p.motorFindings = document.getElementById('writer-motor-findings').value;
+          p.sensoryFindings = document.getElementById('writer-sensory-findings').value;
+          p.fwavesFindings = document.getElementById('writer-fwaves-findings').value;
+        }
+        p.impression = document.getElementById('writer-impression').value;
+      }
+
+      p.reportStatus = 'APPROVED';
+      p.approvedBy = currentAuthUser?.fullName || currentAuthUser?.username || 'Consultant Doctor';
+      p.approvedAt = new Date().toISOString();
+      saveState();
+
+      try {
+        await fetch('/api/patients', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(p)
+        });
+        const res = await fetch(`/api/patients/${encodeURIComponent(id)}/approve`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          p.approvedBy = data.approvedBy || p.approvedBy;
+          p.approvedAt = data.approvedAt || p.approvedAt;
+          saveState();
+        }
+        showToast("Report approved & released to Patient Portal!");
+      } catch (err) {
+        setCloudStatus('offline');
+        showToast("Approved locally (Cloud sync pending).", "error");
+      }
+
+      switchTab('report');
+      populateReportPreviewModal(id);
     }
 
     function renderReportPreviewDropdown() {
@@ -5087,6 +5227,88 @@
         return;
       }
       const st = appState.settings;
+      const rStatus = p.reportStatus || 'PENDING_TECH';
+      const isApproved = (rStatus === 'APPROVED');
+      const isPatientUser = (currentAuthUser?.role === 'PATIENT');
+      const canApprove = (currentAuthUser?.role === 'DOCTOR' || currentAuthUser?.role === 'ADMIN');
+
+      const approvalBadge = document.getElementById('report-approval-badge');
+      const btnApprove = document.getElementById('btn-approve-report');
+      const pipelineCard = document.getElementById('patient-status-pipeline-card');
+      const printableArea = document.getElementById('printable-report-area');
+      const btnWhatsapp = document.getElementById('btn-report-whatsapp');
+      const btnPrint = document.getElementById('btn-report-print');
+
+      if (approvalBadge) {
+        if (isApproved) {
+          approvalBadge.className = 'px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
+          approvalBadge.innerText = p.approvedBy ? `✅ Approved by ${p.approvedBy}` : '✅ Doctor Approved';
+        } else if (rStatus === 'PENDING_DOCTOR') {
+          approvalBadge.className = 'px-3 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200';
+          approvalBadge.innerText = '🩺 Pending at Doctor Login';
+        } else {
+          approvalBadge.className = 'px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
+          approvalBadge.innerText = '⏳ Pending at Technician Login';
+        }
+      }
+
+      if (btnApprove) {
+        if (canApprove && !isApproved) btnApprove.classList.remove('hidden');
+        else btnApprove.classList.add('hidden');
+      }
+
+      if (isPatientUser && !isApproved) {
+        if (printableArea) printableArea.style.display = 'none';
+        if (btnWhatsapp) btnWhatsapp.style.display = 'none';
+        if (btnPrint) btnPrint.style.display = 'none';
+        if (pipelineCard) {
+          pipelineCard.classList.remove('hidden');
+          const pName = document.getElementById('pt-pipe-name');
+          const pTok = document.getElementById('pt-pipe-token');
+          const pDate = document.getElementById('pt-pipe-date');
+          if (pName) pName.innerText = p.name || '-';
+          if (pTok) pTok.innerText = `#${p.token} (${p.modality})`;
+          if (pDate) pDate.innerText = p.date || '-';
+
+          const techBox = document.getElementById('pt-stage-tech');
+          const techIcon = document.getElementById('pt-stage-tech-icon');
+          const techTitle = document.getElementById('pt-stage-tech-title');
+          const techDesc = document.getElementById('pt-stage-tech-desc');
+          const docBox = document.getElementById('pt-stage-doc');
+          const docIcon = document.getElementById('pt-stage-doc-icon');
+          const docTitle = document.getElementById('pt-stage-doc-title');
+          const docDesc = document.getElementById('pt-stage-doc-desc');
+
+          if (rStatus === 'PENDING_DOCTOR') {
+            if (techBox) techBox.className = 'flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200';
+            if (techIcon) { techIcon.className = 'w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0'; techIcon.innerText = '✓'; }
+            if (techTitle) techTitle.className = 'font-bold text-emerald-950';
+            if (techDesc) { techDesc.className = 'text-[11px] text-emerald-700'; techDesc.innerText = 'Completed and submitted by Clinical Technician.'; }
+
+            if (docBox) docBox.className = 'flex items-center gap-3 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-300';
+            if (docIcon) { docIcon.className = 'w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold shrink-0 animate-pulse'; docIcon.innerText = '3'; }
+            if (docTitle) docTitle.className = 'font-bold text-indigo-950';
+            if (docDesc) { docDesc.className = 'text-[11px] text-indigo-800 font-semibold'; docDesc.innerText = `Currently pending at Doctor Login (${p.reportingDoctor || 'Consultant Doctor'}) for review & digital signature.`; }
+          } else {
+            if (techBox) techBox.className = 'flex items-center gap-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300';
+            if (techIcon) { techIcon.className = 'w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold shrink-0 animate-pulse'; techIcon.innerText = '2'; }
+            if (techTitle) techTitle.className = 'font-bold text-amber-950';
+            if (techDesc) { techDesc.className = 'text-[11px] text-amber-800 font-semibold'; techDesc.innerText = 'Currently pending at Technician Login for study processing & findings entry.'; }
+
+            if (docBox) docBox.className = 'flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 opacity-70';
+            if (docIcon) { docIcon.className = 'w-7 h-7 rounded-full bg-slate-400 text-white flex items-center justify-center font-bold shrink-0'; docIcon.innerText = '3'; }
+            if (docTitle) docTitle.className = 'font-bold text-slate-800';
+            if (docDesc) { docDesc.className = 'text-[11px] text-slate-500'; docDesc.innerText = 'Awaiting Technician submission before Consultant Doctor approval.'; }
+          }
+        }
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        return;
+      } else {
+        if (pipelineCard) pipelineCard.classList.add('hidden');
+        if (printableArea) printableArea.style.display = '';
+        if (btnWhatsapp) btnWhatsapp.style.display = '';
+        if (btnPrint) btnPrint.style.display = '';
+      }
 
       document.getElementById('rep-header-name').innerText = st.facilityName;
       document.getElementById('rep-header-sub').innerText = `Center For NeuroDiagnostics • Operated by ${st.parentEntity}`;
