@@ -3067,6 +3067,7 @@
       const btnPtReceipt = document.getElementById('btn-patient-receipt');
       const btnCloudSync = document.getElementById('btn-cloud-sync');
       const btnExportExcel = document.querySelector('button[onclick="exportFullExcelWorkbook()"]');
+      const btnChangePw = document.querySelector('button[onclick="openChangePasswordModal(false)"]');
       if (repSelectorWrap) repSelectorWrap.style.display = isPatient ? 'none' : 'flex';
       if (ptPortalBanner) {
         if (isPatient) { ptPortalBanner.classList.remove('hidden'); ptPortalBanner.classList.add('flex'); }
@@ -3080,6 +3081,7 @@
       }
       if (btnCloudSync) btnCloudSync.style.display = isPatient ? 'none' : '';
       if (btnExportExcel) btnExportExcel.style.display = isPatient ? 'none' : '';
+      if (btnChangePw) btnChangePw.style.display = isPatient ? 'none' : '';
 
       const sidebarMasterNav = document.getElementById('sidebar-master-nav');
       const sidebarClinicNav = document.getElementById('sidebar-clinic-nav');
@@ -3089,7 +3091,7 @@
       if (sidebarMasterNav) sidebarMasterNav.style.display = isSuper ? 'block' : 'none';
       if (sidebarClinicNav) sidebarClinicNav.style.display = isSuper ? 'none' : 'block';
       if (topbarMaster) topbarMaster.style.display = isSuper ? 'flex' : 'none';
-      if (topbarClinical) topbarClinical.style.display = isSuper ? 'none' : 'flex';
+      if (topbarClinical) topbarClinical.style.display = (isSuper || isPatient) ? 'none' : 'flex';
 
       const sideLabName = document.getElementById('sidebar-lab-name');
       const topTitle = document.getElementById('topbar-facility-title');
