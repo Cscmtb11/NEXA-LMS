@@ -237,6 +237,7 @@ async function ensureD1Schema(db) {
   try { await db.prepare("ALTER TABLE patients ADD COLUMN report_status TEXT NOT NULL DEFAULT 'PENDING_TECH'").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_by TEXT DEFAULT ''").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_at TEXT DEFAULT ''").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE facility_settings ADD COLUMN auto_logout_minutes INTEGER NOT NULL DEFAULT 15").run(); } catch (_) {}
 
   // Ensure default primary tenant
   const now = new Date().toISOString();
@@ -479,7 +480,8 @@ async function getFullState(db, userRole = null, tenantId = 'default') {
       ceaRegNo: settingsRow.cea_reg_no || '',
       address: settingsRow.address,
       phones: settingsRow.phones,
-      vpa: settingsRow.vpa
+      vpa: settingsRow.vpa,
+      autoLogoutMinutes: settingsRow.auto_logout_minutes != null ? Number(settingsRow.auto_logout_minutes) : 15
     } : {
       facilityName: tenantName,
       parentEntity: 'Nexa-LMIS Enterprise Network',
@@ -488,7 +490,8 @@ async function getFullState(db, userRole = null, tenantId = 'default') {
       ceaRegNo: '',
       address: 'Clinical Diagnostic Facility',
       phones: '',
-      vpa: ''
+      vpa: '',
+      autoLogoutMinutes: 15
     },
     reportingDoctors: doctorsList,
     tariffs: tariffsObj,
@@ -1067,7 +1070,8 @@ export default {
             ceaRegNo: settingsRow.cea_reg_no || '',
             address: settingsRow.address,
             phones: settingsRow.phones,
-            vpa: settingsRow.vpa
+            vpa: settingsRow.vpa,
+            autoLogoutMinutes: settingsRow.auto_logout_minutes != null ? Number(settingsRow.auto_logout_minutes) : 15
           } : null,
           reportingDoctors: (docsRes.results || []).map(d => ({
             id: d.id,
@@ -1149,7 +1153,8 @@ export default {
             ceaRegNo: settingsRow.cea_reg_no || '',
             address: settingsRow.address,
             phones: settingsRow.phones,
-            vpa: settingsRow.vpa
+            vpa: settingsRow.vpa,
+            autoLogoutMinutes: settingsRow.auto_logout_minutes != null ? Number(settingsRow.auto_logout_minutes) : 15
           } : null,
           reportingDoctors: (docsRes.results || []).map(d => ({
             id: d.id,
@@ -1388,8 +1393,8 @@ export default {
         if (body.settings) {
           const settingId = tenantId === 'default' ? 'default' : ('setting_' + tenantId);
           stmts.push(env.DB.prepare(`
-            INSERT INTO facility_settings (id, tenant_id, facility_name, parent_entity, cin, dpiit, cea_reg_no, address, phones, vpa, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO facility_settings (id, tenant_id, facility_name, parent_entity, cin, dpiit, cea_reg_no, address, phones, vpa, auto_logout_minutes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               facility_name=excluded.facility_name,
               parent_entity=excluded.parent_entity,
@@ -1399,6 +1404,7 @@ export default {
               address=excluded.address,
               phones=excluded.phones,
               vpa=excluded.vpa,
+              auto_logout_minutes=excluded.auto_logout_minutes,
               updated_at=excluded.updated_at
           `).bind(
             settingId,
@@ -1411,6 +1417,7 @@ export default {
             String(body.settings.address || ''),
             String(body.settings.phones || ''),
             String(body.settings.vpa || ''),
+            body.settings.autoLogoutMinutes != null ? Number(body.settings.autoLogoutMinutes) : 15,
             now
           ));
         }
@@ -1706,8 +1713,8 @@ export default {
         const now = new Date().toISOString();
         const settingId = tenantId === 'default' ? 'default' : ('setting_' + tenantId);
         await env.DB.prepare(`
-          INSERT INTO facility_settings (id, tenant_id, facility_name, parent_entity, cin, dpiit, cea_reg_no, address, phones, vpa, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO facility_settings (id, tenant_id, facility_name, parent_entity, cin, dpiit, cea_reg_no, address, phones, vpa, auto_logout_minutes, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             facility_name=excluded.facility_name,
             parent_entity=excluded.parent_entity,
@@ -1717,12 +1724,15 @@ export default {
             address=excluded.address,
             phones=excluded.phones,
             vpa=excluded.vpa,
+            auto_logout_minutes=excluded.auto_logout_minutes,
             updated_at=excluded.updated_at
         `).bind(
           settingId, tenantId,
           String(st.facilityName || ''), String(st.parentEntity || ''), String(st.cin || ''), String(st.dpiit || ''),
           String(st.ceaRegNo || ''),
-          String(st.address || ''), String(st.phones || ''), String(st.vpa || ''), now
+          String(st.address || ''), String(st.phones || ''), String(st.vpa || ''),
+          st.autoLogoutMinutes != null ? Number(st.autoLogoutMinutes) : 15,
+          now
         ).run();
         return jsonResponse({ ok: true });
       }

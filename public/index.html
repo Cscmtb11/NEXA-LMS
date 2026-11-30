@@ -1677,6 +1677,17 @@
               <label class="block font-bold text-slate-700 mb-1">Merchant UPI VPA (Payment QR)</label>
               <input type="text" id="cfg-vpa" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 font-mono font-bold text-brand-700" />
             </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Session Security: Auto-Logout Timeout</label>
+              <select id="cfg-auto-logout" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800">
+                <option value="0">Disabled (Stay Logged In)</option>
+                <option value="5">5 Minutes of Inactivity</option>
+                <option value="10">10 Minutes of Inactivity</option>
+                <option value="15">15 Minutes of Inactivity (Recommended)</option>
+                <option value="30">30 Minutes of Inactivity</option>
+                <option value="60">60 Minutes of Inactivity</option>
+              </select>
+            </div>
           </div>
 
           <div class="pt-6 border-t border-slate-200 space-y-3">
@@ -5740,6 +5751,7 @@
       if (document.getElementById('cfg-address')) document.getElementById('cfg-address').value = st.address || '';
       if (document.getElementById('cfg-phones')) document.getElementById('cfg-phones').value = st.phones;
       if (document.getElementById('cfg-vpa')) document.getElementById('cfg-vpa').value = st.vpa;
+      if (document.getElementById('cfg-auto-logout')) document.getElementById('cfg-auto-logout').value = String(st.autoLogoutMinutes != null ? st.autoLogoutMinutes : 15);
     }
 
     function renderLedgerAndOpex() {
@@ -6040,9 +6052,12 @@
       st.address = document.getElementById('cfg-address').value.trim() || st.address;
       st.phones = document.getElementById('cfg-phones').value.trim() || st.phones;
       st.vpa = document.getElementById('cfg-vpa').value.trim() || st.vpa;
+      const autoLogoutEl = document.getElementById('cfg-auto-logout');
+      if (autoLogoutEl) st.autoLogoutMinutes = Number(autoLogoutEl.value);
 
       saveState();
       refreshAllViews();
+      if (typeof resetAutoLogoutTimer === 'function') resetAutoLogoutTimer();
 
       fetch('/api/settings', {
         method: 'POST',
@@ -6358,6 +6373,7 @@
       if (sideRole) sideRole.innerText = role;
 
       applyRolePermissions(role);
+      if (typeof resetAutoLogoutTimer === 'function') resetAutoLogoutTimer(true);
       // Auto-switch away from restricted tab
       if (role === 'SUPER_ADMIN') {
         if (appState.activeTab !== 'master-tenants') {
@@ -7039,9 +7055,56 @@
       localStorage.removeItem(PATIENT_TOKEN_KEY);
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
+      if (typeof clearAutoLogoutTimers === 'function') clearAutoLogoutTimers();
       updateAuthUI();
       if (notify) showToast("Logged out of Nexa-LMIS workstation.");
     }
+
+    // ==========================================
+    // INACTIVITY AUTO-LOGOUT ENGINE
+    // ==========================================
+    let _autoLogoutTimer = null;
+    let _autoLogoutWarnTimer = null;
+    let _lastActivityResetTs = 0;
+
+    function clearAutoLogoutTimers() {
+      if (_autoLogoutTimer) { clearTimeout(_autoLogoutTimer); _autoLogoutTimer = null; }
+      if (_autoLogoutWarnTimer) { clearTimeout(_autoLogoutWarnTimer); _autoLogoutWarnTimer = null; }
+    }
+
+    function resetAutoLogoutTimer(force = false) {
+      const now = Date.now();
+      if (!force && now - _lastActivityResetTs < 2000) return;
+      _lastActivityResetTs = now;
+
+      clearAutoLogoutTimers();
+      if (!currentAuthToken || !currentAuthUser) return;
+
+      const mins = Number(appState?.settings?.autoLogoutMinutes != null ? appState.settings.autoLogoutMinutes : 15);
+      if (!mins || mins <= 0) return;
+
+      const ms = mins * 60 * 1000;
+      if (ms > 45000) {
+        _autoLogoutWarnTimer = setTimeout(() => {
+          if (currentAuthToken && currentAuthUser) {
+            showToast(`Idle session: auto-logout in 30 seconds.`, 'error');
+          }
+        }, ms - 30000);
+      }
+
+      _autoLogoutTimer = setTimeout(async () => {
+        if (currentAuthToken && currentAuthUser) {
+          await handleUserLogout(false);
+          showToast(`Logged out automatically after ${mins} minute(s) of inactivity.`, 'error');
+        }
+      }, ms);
+    }
+
+    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(evt => {
+      window.addEventListener(evt, () => {
+        if (currentAuthToken && currentAuthUser) resetAutoLogoutTimer(false);
+      }, { passive: true });
+    });
 
     // ==========================================
     // CHANGE PASSWORD MODAL & API HANDLERS
