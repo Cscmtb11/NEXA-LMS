@@ -213,6 +213,15 @@ async function ensureD1Schema(db) {
         amount REAL NOT NULL,
         updated_at TEXT NOT NULL
       )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS patient_sessions (
+        token TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default',
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )
     `)
   ]);
 
@@ -957,6 +966,197 @@ export default {
           await env.DB.prepare("DELETE FROM user_sessions WHERE token = ?").bind(token).run();
         }
         return jsonResponse({ ok: true, message: 'Logged out successfully.' });
+      }
+
+      // ==========================================
+      // PATIENT PORTAL SECURITY PIPELINE ROUTES
+      // ==========================================
+
+      // POST /api/patient-auth/login - Secure Token/LabID + Registered Mobile Verification
+      if (url.pathname === '/api/patient-auth/login' && request.method === 'POST') {
+        let body;
+        try { body = await request.json(); } catch { return jsonResponse({ error: 'Invalid JSON body' }, 400); }
+        const tokenOrId = String(body.tokenOrId || '').trim().replace(/^#/, '').toLowerCase();
+        const rawPhone = String(body.phone || '').replace(/\D/g, '');
+        const phone10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : '';
+
+        if (!tokenOrId || !phone10) {
+          return jsonResponse({ error: 'Token / Lab ID and 10-digit registered mobile number are required.' }, 400);
+        }
+
+        const { results = [] } = await env.DB.prepare(`
+          SELECT * FROM patients
+          WHERE lower(token) = ? OR lower(id) = ?
+          ORDER BY date DESC
+        `).bind(tokenOrId, tokenOrId).all();
+
+        const matched = results.find(p => {
+          const pDigits = String(p.phone || '').replace(/\D/g, '');
+          return pDigits.length >= 10 && pDigits.slice(-10) === phone10;
+        });
+
+        if (!matched) {
+          return jsonResponse({ error: 'Verification failed: Token / Lab ID and mobile number do not match our records.' }, 401);
+        }
+
+        const tenantId = matched.tenant_id || 'default';
+        const sessionToken = generateToken();
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+
+        await env.DB.prepare(`
+          INSERT INTO patient_sessions (token, patient_id, tenant_id, created_at, expires_at)
+          VALUES (?, ?, ?, ?, ?)
+        `).bind(sessionToken, matched.id, tenantId, now.toISOString(), expiresAt).run();
+
+        const [settingsRow, docsRes] = await Promise.all([
+          env.DB.prepare("SELECT * FROM facility_settings WHERE tenant_id = ?").bind(tenantId).first(),
+          env.DB.prepare("SELECT * FROM reporting_doctors WHERE tenant_id = ? ORDER BY created_at ASC").bind(tenantId).all()
+        ]);
+
+        const patientRecord = {
+          id: matched.id,
+          token: matched.token,
+          date: matched.date,
+          name: matched.name,
+          age: matched.age,
+          gender: matched.gender,
+          phone: matched.phone,
+          address: matched.address || '',
+          technician: matched.technician || 'Mr Murtaza Amin',
+          refDoctor: matched.ref_doctor,
+          reportingDoctor: matched.reporting_doctor,
+          modality: matched.modality,
+          fee: matched.fee,
+          payMode: matched.pay_mode,
+          indication: matched.indication,
+          reportTitle: matched.report_title,
+          lblParam1: matched.lbl_param1,
+          lblParam2: matched.lbl_param2,
+          lblSec1: matched.lbl_sec1,
+          lblSec2: matched.lbl_sec2,
+          lblSec3: matched.lbl_sec3,
+          motorSampled: matched.motor_sampled,
+          sensorySampled: matched.sensory_sampled,
+          motorFindings: matched.motor_findings,
+          sensoryFindings: matched.sensory_findings,
+          fwavesFindings: matched.fwaves_findings,
+          impression: matched.impression
+        };
+
+        return jsonResponse({
+          ok: true,
+          token: sessionToken,
+          expiresAt,
+          patient: patientRecord,
+          settings: settingsRow ? {
+            facilityName: settingsRow.facility_name,
+            parentEntity: settingsRow.parent_entity,
+            cin: settingsRow.cin,
+            dpiit: settingsRow.dpiit,
+            ceaRegNo: settingsRow.cea_reg_no || '',
+            address: settingsRow.address,
+            phones: settingsRow.phones,
+            vpa: settingsRow.vpa
+          } : null,
+          reportingDoctors: (docsRes.results || []).map(d => ({
+            id: d.id,
+            name: d.name,
+            designation: d.designation,
+            qualification: d.qualification,
+            regNo: d.reg_no,
+            department: d.department,
+            signatureUrl: d.signature_url || ''
+          }))
+        });
+      }
+
+      // GET /api/patient-auth/me - Validate Patient Session & Return Own Record Only
+      if (url.pathname === '/api/patient-auth/me' && request.method === 'GET') {
+        const authHeader = request.headers.get('Authorization') || '';
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        if (!token) return jsonResponse({ error: 'Unauthenticated patient session.' }, 401);
+
+        const session = await env.DB.prepare(`
+          SELECT * FROM patient_sessions WHERE token = ?
+        `).bind(token).first();
+
+        if (!session || new Date(session.expires_at) < new Date()) {
+          if (session) await env.DB.prepare("DELETE FROM patient_sessions WHERE token = ?").bind(token).run();
+          return jsonResponse({ error: 'Patient session expired. Please sign in again.' }, 401);
+        }
+
+        const [matched, settingsRow, docsRes] = await Promise.all([
+          env.DB.prepare("SELECT * FROM patients WHERE id = ? AND tenant_id = ?").bind(session.patient_id, session.tenant_id).first(),
+          env.DB.prepare("SELECT * FROM facility_settings WHERE tenant_id = ?").bind(session.tenant_id).first(),
+          env.DB.prepare("SELECT * FROM reporting_doctors WHERE tenant_id = ? ORDER BY created_at ASC").bind(session.tenant_id).all()
+        ]);
+
+        if (!matched) {
+          return jsonResponse({ error: 'Patient record not found.' }, 404);
+        }
+
+        return jsonResponse({
+          ok: true,
+          patient: {
+            id: matched.id,
+            token: matched.token,
+            date: matched.date,
+            name: matched.name,
+            age: matched.age,
+            gender: matched.gender,
+            phone: matched.phone,
+            address: matched.address || '',
+            technician: matched.technician || 'Mr Murtaza Amin',
+            refDoctor: matched.ref_doctor,
+            reportingDoctor: matched.reporting_doctor,
+            modality: matched.modality,
+            fee: matched.fee,
+            payMode: matched.pay_mode,
+            indication: matched.indication,
+            reportTitle: matched.report_title,
+            lblParam1: matched.lbl_param1,
+            lblParam2: matched.lbl_param2,
+            lblSec1: matched.lbl_sec1,
+            lblSec2: matched.lbl_sec2,
+            lblSec3: matched.lbl_sec3,
+            motorSampled: matched.motor_sampled,
+            sensorySampled: matched.sensory_sampled,
+            motorFindings: matched.motor_findings,
+            sensoryFindings: matched.sensory_findings,
+            fwavesFindings: matched.fwaves_findings,
+            impression: matched.impression
+          },
+          settings: settingsRow ? {
+            facilityName: settingsRow.facility_name,
+            parentEntity: settingsRow.parent_entity,
+            cin: settingsRow.cin,
+            dpiit: settingsRow.dpiit,
+            ceaRegNo: settingsRow.cea_reg_no || '',
+            address: settingsRow.address,
+            phones: settingsRow.phones,
+            vpa: settingsRow.vpa
+          } : null,
+          reportingDoctors: (docsRes.results || []).map(d => ({
+            id: d.id,
+            name: d.name,
+            designation: d.designation,
+            qualification: d.qualification,
+            regNo: d.reg_no,
+            department: d.department,
+            signatureUrl: d.signature_url || ''
+          }))
+        });
+      }
+
+      // POST /api/patient-auth/logout
+      if (url.pathname === '/api/patient-auth/logout' && request.method === 'POST') {
+        const authHeader = request.headers.get('Authorization') || '';
+        if (authHeader.startsWith('Bearer ')) {
+          const token = authHeader.slice(7).trim();
+          await env.DB.prepare("DELETE FROM patient_sessions WHERE token = ?").bind(token).run();
+        }
+        return jsonResponse({ ok: true, message: 'Patient session ended.' });
       }
 
       // POST /api/auth/change-password - Change current user's password (first login or profile change)

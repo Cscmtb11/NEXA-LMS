@@ -1213,16 +1213,23 @@
       <!-- ========================================== -->
       <section id="view-report" class="view-section hidden space-y-4">
         <div class="no-print bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
+          <div id="report-patient-selector-wrap" class="flex items-center gap-3">
             <label class="text-xs font-bold text-slate-700">Select Patient:</label>
             <select id="report-patient-dropdown" onchange="handleReportPatientChange(this.value)" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold text-brand-700 focus:outline-none"></select>
           </div>
-          <div class="flex items-center gap-2">
-            <button onclick="applyConcernTemplateInPreview(appState.selectedPatientForReport)" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition flex items-center gap-1.5" title="Re-apply the concern template for this patient's modality">
+          <div id="patient-portal-banner" class="hidden items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+            <span>Verified Patient Portal • Read-Only Official Record</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-report-apply-concern" onclick="applyConcernTemplateInPreview(appState.selectedPatientForReport)" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition flex items-center gap-1.5" title="Re-apply the concern template for this patient's modality">
               <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Apply Concern Template
             </button>
-            <button onclick="editReportForPatient(appState.selectedPatientForReport)" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs transition flex items-center gap-1.5">
+            <button id="btn-report-edit-findings" onclick="editReportForPatient(appState.selectedPatientForReport)" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs transition flex items-center gap-1.5">
               <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Edit Findings
+            </button>
+            <button id="btn-patient-receipt" onclick="printPatientReceipt(appState.selectedPatientForReport)" class="hidden px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
+              <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Payment Receipt
             </button>
             <button onclick="sendReportViaWhatsApp()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow flex items-center gap-1.5 transition">
               <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> Send WhatsApp Report
@@ -1833,8 +1840,18 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-600 to-indigo-800 text-white flex items-center justify-center mx-auto shadow-xl shadow-brand-600/30">
           <i data-lucide="shield-check" class="w-8 h-8"></i>
         </div>
-        <h2 class="text-xl font-black text-slate-900 tracking-tight">Clinical Operator Login</h2>
-        <p class="text-xs text-slate-500">Al-Jawahira NeuroDiagnostics • Cloudflare D1 Vault</p>
+        <h2 id="login-modal-heading" class="text-xl font-black text-slate-900 tracking-tight">Clinical Operator Login</h2>
+        <p id="login-modal-sub" class="text-xs text-slate-500">Al-Jawahira NeuroDiagnostics • Zero-Trust Security Pipeline</p>
+      </div>
+
+      <!-- DUAL LOGIN MODE SWITCHER -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+        <button type="button" id="tab-login-staff" onclick="switchLoginMode('staff')" class="py-2 rounded-lg bg-white text-slate-900 shadow-sm transition">
+          Clinical Staff
+        </button>
+        <button type="button" id="tab-login-patient" onclick="switchLoginMode('patient')" class="py-2 rounded-lg text-slate-500 hover:text-slate-800 transition">
+          Patient Portal
+        </button>
       </div>
 
       <form id="loginForm" onsubmit="handleUserLogin(event)" class="space-y-4 text-xs">
@@ -1861,6 +1878,37 @@
           <button type="submit" id="login-submit-btn" class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold shadow-lg shadow-brand-600/30 transition flex items-center justify-center gap-2">
             <i data-lucide="log-in" class="w-4 h-4"></i>
             <span>Sign In to Clinical Station</span>
+          </button>
+        </div>
+      </form>
+
+      <!-- PATIENT PORTAL SECURITY PIPELINE LOGIN -->
+      <form id="patientLoginForm" onsubmit="handlePatientLogin(event)" class="space-y-4 text-xs hidden">
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] flex items-start gap-2">
+          <i data-lucide="lock" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+          <span>Verify with your <strong>Token / Lab ID</strong> and <strong>Registered 10-Digit Mobile Number</strong> to access your report privately.</span>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Token / Lab ID *</label>
+          <div class="relative">
+            <i data-lucide="hash" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+            <input type="text" id="plogin-token" required placeholder="e.g. 1369 or P1795..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:bg-white focus:outline-none transition" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Registered Mobile Number *</label>
+          <div class="relative">
+            <i data-lucide="phone" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+            <input type="tel" id="plogin-phone" required placeholder="10-digit registered mobile number" class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-500 focus:bg-white focus:outline-none transition" />
+          </div>
+        </div>
+
+        <div class="pt-2">
+          <button type="submit" id="plogin-submit-btn" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span>Verify &amp; View My Report</span>
           </button>
         </div>
       </form>
@@ -2790,6 +2838,10 @@
      * Seamless Cloudflare D1 Synchronization
      */
     async function syncWithCloudflareD1() {
+      if (currentAuthUser?.role === 'PATIENT') {
+        setCloudStatus('connected', 'Patient Portal');
+        return;
+      }
       if (currentAuthUser?.role === 'SUPER_ADMIN') {
         setCloudStatus('connected', 'D1 Master Platform');
         return;
@@ -2907,7 +2959,8 @@
       RECEPTION: ['intake', 'registry', 'referrals', 'report'],
       RECEPTIONIST: ['intake', 'registry', 'referrals', 'report'],
       DOCTOR: ['writer', 'report', 'ledger'],
-      TECHNICIAN: ['intake', 'writer', 'report']
+      TECHNICIAN: ['intake', 'writer', 'report'],
+      PATIENT: ['report']
     };
 
     function getConcernDoctorName() {
@@ -2952,8 +3005,31 @@
       const normalized = String(role || '').toUpperCase();
       const isSuper = (normalized === 'SUPER_ADMIN');
       const isAdmin = (normalized === 'ADMIN');
+      const isPatient = (normalized === 'PATIENT');
       const isReception = (normalized === 'RECEPTION' || normalized === 'RECEPTIONIST');
       const canViewRegistry = (isAdmin || isReception);
+
+      // Isolate Patient Portal UI controls on Report Preview
+      const repSelectorWrap = document.getElementById('report-patient-selector-wrap');
+      const ptPortalBanner = document.getElementById('patient-portal-banner');
+      const btnApplyConcern = document.getElementById('btn-report-apply-concern');
+      const btnEditFindings = document.getElementById('btn-report-edit-findings');
+      const btnPtReceipt = document.getElementById('btn-patient-receipt');
+      const btnCloudSync = document.getElementById('btn-cloud-sync');
+      const btnExportExcel = document.querySelector('button[onclick="exportFullExcelWorkbook()"]');
+      if (repSelectorWrap) repSelectorWrap.style.display = isPatient ? 'none' : 'flex';
+      if (ptPortalBanner) {
+        if (isPatient) { ptPortalBanner.classList.remove('hidden'); ptPortalBanner.classList.add('flex'); }
+        else { ptPortalBanner.classList.add('hidden'); ptPortalBanner.classList.remove('flex'); }
+      }
+      if (btnApplyConcern) btnApplyConcern.style.display = isPatient ? 'none' : '';
+      if (btnEditFindings) btnEditFindings.style.display = isPatient ? 'none' : '';
+      if (btnPtReceipt) {
+        if (isPatient) btnPtReceipt.classList.remove('hidden');
+        else btnPtReceipt.classList.add('hidden');
+      }
+      if (btnCloudSync) btnCloudSync.style.display = isPatient ? 'none' : '';
+      if (btnExportExcel) btnExportExcel.style.display = isPatient ? 'none' : '';
 
       const sidebarMasterNav = document.getElementById('sidebar-master-nav');
       const sidebarClinicNav = document.getElementById('sidebar-clinic-nav');
@@ -6080,7 +6156,125 @@
       }
     }
 
+    const PATIENT_TOKEN_KEY = 'nexa_patient_token';
+
+    function switchLoginMode(mode) {
+      const staffForm = document.getElementById('loginForm');
+      const ptForm = document.getElementById('patientLoginForm');
+      const tabStaff = document.getElementById('tab-login-staff');
+      const tabPt = document.getElementById('tab-login-patient');
+      const heading = document.getElementById('login-modal-heading');
+      const sub = document.getElementById('login-modal-sub');
+      if (mode === 'patient') {
+        if (staffForm) staffForm.classList.add('hidden');
+        if (ptForm) ptForm.classList.remove('hidden');
+        if (tabPt) tabPt.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition';
+        if (tabStaff) tabStaff.className = 'py-2 rounded-lg text-slate-500 hover:text-slate-800 transition';
+        if (heading) heading.innerText = 'Patient Report Portal';
+        if (sub) sub.innerText = 'Secure Verification • View & Download Your Official Report';
+      } else {
+        if (ptForm) ptForm.classList.add('hidden');
+        if (staffForm) staffForm.classList.remove('hidden');
+        if (tabStaff) tabStaff.className = 'py-2 rounded-lg bg-white text-slate-900 shadow-sm transition';
+        if (tabPt) tabPt.className = 'py-2 rounded-lg text-slate-500 hover:text-slate-800 transition';
+        if (heading) heading.innerText = 'Clinical Operator Login';
+        if (sub) sub.innerText = 'Al-Jawahira NeuroDiagnostics • Zero-Trust Security Pipeline';
+      }
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    async function handlePatientLogin(e) {
+      if (e) e.preventDefault();
+      const tokenOrId = document.getElementById('plogin-token').value.trim();
+      const phone = document.getElementById('plogin-phone').value.trim();
+      const btn = document.getElementById('plogin-submit-btn');
+
+      if (!tokenOrId || !phone) {
+        return showToast("Please enter your Token / Lab ID and registered mobile number.", "error");
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin inline-block mr-2">⌛</span> Verifying...`;
+      }
+
+      try {
+        const res = await fetch('/api/patient-auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tokenOrId, phone })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok && data.token && data.patient) {
+          localStorage.setItem(PATIENT_TOKEN_KEY, data.token);
+          currentAuthToken = data.token;
+          currentAuthUser = {
+            id: data.patient.id,
+            username: 'Token #' + data.patient.token,
+            fullName: data.patient.name,
+            role: 'PATIENT',
+            tenantId: 'patient'
+          };
+          localStorage.setItem(AUTH_TOKEN_KEY, currentAuthToken);
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(currentAuthUser));
+
+          appState.patients = [data.patient];
+          appState.selectedPatientForReport = data.patient.id;
+          if (data.settings) appState.settings = data.settings;
+          if (Array.isArray(data.reportingDoctors) && data.reportingDoctors.length) {
+            appState.reportingDoctors = data.reportingDoctors;
+          }
+
+          updateAuthUI();
+          switchTab('report');
+          populateReportPreviewModal(data.patient.id);
+          showToast(`Verified! Welcome, ${data.patient.name}.`);
+        } else {
+          showToast(data.error || "Verification failed. Check Token / Lab ID and Mobile Number.", "error");
+        }
+      } catch (err) {
+        showToast("Unable to reach verification server. Please try again.", "error");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="shield-check" class="w-4 h-4"></i><span>Verify &amp; View My Report</span>`;
+          if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+      }
+    }
+
     async function checkAuthSession() {
+      const patientToken = localStorage.getItem(PATIENT_TOKEN_KEY);
+      if (patientToken) {
+        try {
+          const res = await fetch('/api/patient-auth/me', {
+            headers: { 'Authorization': 'Bearer ' + patientToken }
+          });
+          const data = await res.json();
+          if (res.ok && data.ok && data.patient) {
+            currentAuthToken = patientToken;
+            currentAuthUser = {
+              id: data.patient.id,
+              username: 'Token #' + data.patient.token,
+              fullName: data.patient.name,
+              role: 'PATIENT',
+              tenantId: 'patient'
+            };
+            appState.patients = [data.patient];
+            appState.selectedPatientForReport = data.patient.id;
+            if (data.settings) appState.settings = data.settings;
+            if (Array.isArray(data.reportingDoctors) && data.reportingDoctors.length) {
+              appState.reportingDoctors = data.reportingDoctors;
+            }
+            updateAuthUI();
+            return;
+          }
+        } catch (err) {}
+        localStorage.removeItem(PATIENT_TOKEN_KEY);
+        currentAuthToken = null;
+        currentAuthUser = null;
+      }
+
       if (!currentAuthToken) {
         updateAuthUI();
         return;
@@ -6603,13 +6797,22 @@
     }
 
     async function handleUserLogout(notify = true) {
+      const isPatientSession = (currentAuthUser?.role === 'PATIENT' || !!localStorage.getItem(PATIENT_TOKEN_KEY));
       if (currentAuthToken) {
         try {
-          await fetch('/api/auth/logout', { method: 'POST', headers: getAuthHeaders() });
+          await fetch(isPatientSession ? '/api/patient-auth/logout' : '/api/auth/logout', {
+            method: 'POST',
+            headers: getAuthHeaders()
+          });
         } catch (e) {}
+      }
+      if (isPatientSession) {
+        appState.patients = [];
+        appState.selectedPatientForReport = null;
       }
       currentAuthToken = null;
       currentAuthUser = null;
+      localStorage.removeItem(PATIENT_TOKEN_KEY);
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
       updateAuthUI();
@@ -6845,6 +7048,9 @@
       if (currentAuthUser && currentAuthUser.role === 'SUPER_ADMIN') {
         switchTab('master-tenants');
         loadMasterTenants();
+      } else if (currentAuthUser && currentAuthUser.role === 'PATIENT') {
+        switchTab('report');
+        if (appState.selectedPatientForReport) populateReportPreviewModal(appState.selectedPatientForReport);
       } else {
         switchTab(appState.activeTab || 'dashboard');
         // Background sync with Cloudflare D1
