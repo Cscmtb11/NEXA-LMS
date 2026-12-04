@@ -7486,12 +7486,16 @@
         }).catch(() => setCloudStatus('offline'));
 
         const badge = document.getElementById('analyser-transport-status');
-        if (badge) badge.innerText = `Transported • ${p.name}`;
+        if (badge) badge.innerText = `Synced • ${p.name}`;
 
         refreshAllViews();
-        switchTab('writer');
-        loadPatientIntoWriter(p.id);
-        showToast(`✓ Transported Analyser findings for ${p.name} to Report Writer!`);
+        if (msg.openWriter) {
+          switchTab('writer');
+          loadPatientIntoWriter(p.id);
+          showToast(`✓ Transported Analyser findings for ${p.name} to Report Writer!`);
+        } else {
+          showToast(`✓ AI findings synced for ${p.name}. Export Marked PDF or open Report Writer.`);
+        }
       }
     });
 
