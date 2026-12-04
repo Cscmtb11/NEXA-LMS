@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="NEXA LMIS">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b6f78"/><stop offset="1" stop-color="#18a6a8"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<path d="M126 376V136h58l144 151V136h58v240h-57L184 225v151z" fill="#fff"/>
+<path d="M126 407h260" stroke="#c7f5f1" stroke-width="18" stroke-linecap="round" opacity=".85"/>
+</svg>

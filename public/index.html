@@ -192,6 +192,11 @@
             <span>NCS Report Writer</span>
           </button>
 
+          <button onclick="switchTab('analyser')" id="nav-analyser" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all">
+            <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
+            <span>Neuro Analyser (Live)</span>
+          </button>
+
           <button onclick="switchTab('tariff')" id="nav-tariff" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all">
             <i data-lucide="stethoscope" class="w-4 h-4 shrink-0"></i>
             <span>Reporting Charges Settings</span>
@@ -1176,6 +1181,33 @@
               </button>
             </div>
           </form>
+        </div>
+      </section>
+
+      <!-- ========================================== -->
+      <!-- VIEW 5B: REALTIME ELECTROPHYSIOLOGY ANALYSER -->
+      <!-- ========================================== -->
+      <section id="view-analyser" class="view-section hidden space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col" style="height: calc(100vh - 118px); min-height: 640px;">
+          <div class="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-sm">
+                <i data-lucide="activity" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Realtime Electrophysiology Analyser (EEG / EP / EDF+)</h2>
+                <p class="text-[11px] text-slate-500">Live 500 Hz Oscilloscope, QEEG Topomap, Evoked Potentials &amp; AI EDF Screening with 2-way ERP Report Transport</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="analyser-patient-select" onchange="syncAnalyserPatientContext(this.value)" class="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-brand-700 focus:outline-none"></select>
+              <span id="analyser-transport-status" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono font-bold">Transport Ready</span>
+              <button type="button" onclick="switchTab('writer')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition flex items-center gap-1.5">
+                <i data-lucide="file-pen-line" class="w-3.5 h-3.5"></i> Report Writer
+              </button>
+            </div>
+          </div>
+          <iframe id="neuro-analyser-iframe" src="/analyser/analyser.html" class="w-full flex-1 border-0 bg-slate-50" title="Realtime Electrophysiology Analyser"></iframe>
         </div>
       </section>
 
@@ -3016,11 +3048,11 @@
     // ==========================================
     const ROLE_PERMISSIONS = {
       SUPER_ADMIN: ['master-tenants'],
-      ADMIN: ['dashboard', 'intake', 'registry', 'referrals', 'writer', 'tariff', 'report', 'ledger', 'doctor', 'settings', 'users'],
+      ADMIN: ['dashboard', 'intake', 'registry', 'referrals', 'writer', 'analyser', 'tariff', 'report', 'ledger', 'doctor', 'settings', 'users'],
       RECEPTION: ['intake', 'registry', 'referrals', 'report'],
       RECEPTIONIST: ['intake', 'registry', 'referrals', 'report'],
-      DOCTOR: ['writer', 'report', 'ledger'],
-      TECHNICIAN: ['intake', 'writer', 'report'],
+      DOCTOR: ['writer', 'analyser', 'report', 'ledger'],
+      TECHNICIAN: ['intake', 'writer', 'analyser', 'report'],
       PATIENT: ['report']
     };
 
@@ -3158,7 +3190,7 @@
       const allowed = ROLE_PERMISSIONS[normalized] || ROLE_PERMISSIONS.TECHNICIAN;
 
       // Adjust Sidebar navigation buttons based on role
-      const allTabs = ['master-tenants', 'dashboard', 'intake', 'registry', 'referrals', 'writer', 'tariff', 'report', 'ledger', 'doctor', 'settings', 'users'];
+      const allTabs = ['master-tenants', 'dashboard', 'intake', 'registry', 'referrals', 'writer', 'analyser', 'tariff', 'report', 'ledger', 'doctor', 'settings', 'users'];
       allTabs.forEach(tab => {
         const btn = document.getElementById(`nav-${tab}`);
         if (!btn) return;
@@ -3362,6 +3394,9 @@
 
       if (tabId === 'users' && (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN')) {
         loadUsersTable();
+      }
+      if (tabId === 'analyser') {
+        initAnalyserView();
       }
       if (tabId === 'master-tenants' && userRole === 'SUPER_ADMIN') {
         loadMasterTenants();
@@ -7328,6 +7363,97 @@
       if (modal) modal.classList.add('hidden');
       document.body.classList.remove('printing-receipt');
     }
+
+    // ==========================================
+    // REALTIME ANALYSER <-> ERP SYSTEM TRANSPORT
+    // ==========================================
+    function initAnalyserView() {
+      const sel = document.getElementById('analyser-patient-select');
+      const list = typeof getVisiblePatientsForCurrentUser === 'function' ? getVisiblePatientsForCurrentUser() : (appState.patients || []);
+      if (sel) {
+        if (!list.length) {
+          sel.innerHTML = '<option value="">No Patients Registered</option>';
+        } else {
+          sel.innerHTML = list.map(p => `<option value="${p.id}">#${p.token || '-'} • ${p.name} (${p.modality || 'EEG'})</option>`).join('');
+          const preferred = appState.selectedPatientForReport && list.some(x => x.id === appState.selectedPatientForReport)
+            ? appState.selectedPatientForReport
+            : list[0].id;
+          sel.value = preferred;
+          syncAnalyserPatientContext(preferred);
+        }
+      }
+    }
+
+    function syncAnalyserPatientContext(id) {
+      if (!id) return;
+      appState.selectedPatientForReport = id;
+      const p = (appState.patients || []).find(x => x.id === id);
+      if (!p) return;
+      const iframe = document.getElementById('neuro-analyser-iframe');
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({
+          type: 'NEXA_ERP_CONTEXT',
+          patient: {
+            id: p.id,
+            name: p.name,
+            age: p.age,
+            gender: p.gender,
+            token: p.token,
+            modality: p.modality || 'EEG'
+          }
+        }, window.location.origin);
+      }
+      const badge = document.getElementById('analyser-transport-status');
+      if (badge) badge.innerText = `Linked: #${p.token || '-'} ${p.name}`;
+    }
+
+    window.addEventListener('message', async function(event) {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'NEXA_ANALYSER_READY') {
+        const sel = document.getElementById('analyser-patient-select');
+        const targetId = sel?.value || appState.selectedPatientForReport || appState.patients?.[0]?.id;
+        if (targetId) syncAnalyserPatientContext(targetId);
+        return;
+      }
+
+      if (msg.type === 'NEXA_ANALYSER_TRANSPORT') {
+        const targetId = msg.patientId || document.getElementById('analyser-patient-select')?.value || appState.selectedPatientForReport;
+        const p = (appState.patients || []).find(x => x.id === targetId);
+        if (!p) {
+          showToast("Select a registered patient in the Analyser bar to transport findings.", "error");
+          return;
+        }
+
+        if (msg.reportTitle) p.reportTitle = msg.reportTitle;
+        if (msg.findingsText) {
+          p.motorFindings = msg.findingsText;
+        }
+        if (msg.impressionText) {
+          p.impression = msg.impressionText;
+        }
+        if (p.reportStatus !== 'APPROVED') {
+          p.reportStatus = 'PENDING_DOCTOR';
+        }
+
+        saveState();
+        fetch('/api/patients', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(p)
+        }).catch(() => setCloudStatus('offline'));
+
+        const badge = document.getElementById('analyser-transport-status');
+        if (badge) badge.innerText = `Transported • ${p.name}`;
+
+        refreshAllViews();
+        switchTab('writer');
+        loadPatientIntoWriter(p.id);
+        showToast(`✓ Transported Analyser findings for ${p.name} to Report Writer!`);
+      }
+    });
 
     // Initialize application on load
     window.onload = async function() {

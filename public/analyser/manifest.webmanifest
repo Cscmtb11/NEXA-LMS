@@ -1,0 +1,13 @@
+{
+  "name": "NEXA LMIS",
+  "short_name": "NEXA LMIS",
+  "description": "Healthcare and Laboratory Management Information System by SpringNexa Private Limited.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f9fa",
+  "theme_color": "#0b6f78",
+  "orientation": "portrait-primary",
+  "icons": [
+    {"src": "/nexa-logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}
