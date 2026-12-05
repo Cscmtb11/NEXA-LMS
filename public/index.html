@@ -735,20 +735,25 @@
                   </select>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                   <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
                     <label class="block text-[10px] font-bold uppercase text-slate-400">Gross Fee (₹)</label>
-                    <input type="number" id="in-fee" oninput="recalculateCustomSplit()" class="w-full font-mono font-black text-base text-slate-900 mt-1 focus:outline-none border-b border-transparent focus:border-brand-500" />
+                    <input type="number" id="in-gross-fee" min="0" oninput="recalculateCustomSplit()" class="w-full font-mono font-black text-base text-slate-900 mt-1 focus:outline-none border-b border-transparent focus:border-brand-500" />
+                  </div>
+                  <div class="bg-white p-3 rounded-xl border border-rose-200 shadow-sm">
+                    <label class="block text-[10px] font-bold uppercase text-rose-600">Discount (₹)</label>
+                    <input type="number" id="in-discount" min="0" value="0" oninput="recalculateCustomSplit()" class="w-full font-mono font-black text-base text-rose-600 mt-1 focus:outline-none border-b border-transparent focus:border-rose-500" />
                   </div>
                   <div class="bg-white p-3 rounded-xl border border-blue-200 shadow-sm">
                     <label class="block text-[10px] font-bold uppercase text-blue-700">Referral Charge (₹)</label>
-                    <input type="number" id="in-refshare" oninput="recalculateCustomSplit()" class="w-full font-mono font-black text-base text-blue-600 mt-1 focus:outline-none border-b border-transparent focus:border-blue-500" />
+                    <input type="number" id="in-refshare" min="0" oninput="recalculateCustomSplit()" class="w-full font-mono font-black text-base text-blue-600 mt-1 focus:outline-none border-b border-transparent focus:border-blue-500" />
                   </div>
                   <div class="bg-emerald-950 p-3 rounded-xl border border-emerald-800 text-white shadow-sm">
                     <span class="block text-[10px] font-bold uppercase text-emerald-300">Net Lab Cash</span>
                     <p id="in-netlab-display" class="font-mono font-black text-base text-emerald-400 mt-1">₹0</p>
                   </div>
                 </div>
+                <input type="hidden" id="in-fee" />
                 <input type="hidden" id="in-docshare" />
               </div>
 
@@ -2508,9 +2513,20 @@
           <select id="modal-reporting-doctor" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-bold text-slate-900"></select>
         </div>
 
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Gross Fee (₹)</label>
+            <input type="number" id="modal-gross-fee" min="0" oninput="modalCalcDiscount()" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono font-bold" />
+          </div>
+          <div>
+            <label class="block font-bold text-rose-600 mb-1">Discount (₹)</label>
+            <input type="number" id="modal-discount" min="0" value="0" oninput="modalCalcDiscount()" class="w-full bg-white border border-rose-300 rounded-xl px-3 py-2 font-mono font-bold text-rose-600" />
+          </div>
+        </div>
+
         <div class="grid grid-cols-3 gap-2">
           <div>
-            <label class="block font-bold text-slate-700 mb-1">Fee (₹)</label>
+            <label class="block font-bold text-slate-700 mb-1">Payable Fee (₹)</label>
             <input type="number" id="modal-fee" oninput="modalCalcNet()" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono font-bold" />
           </div>
           <div>
@@ -2768,6 +2784,14 @@
           <div class="flex items-center justify-between text-xs">
             <span class="font-bold text-slate-700">Payment Mode:</span>
             <span id="rcpt-paymode" class="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">UPI / QR</span>
+          </div>
+          <div id="rcpt-gross-row" class="hidden flex items-center justify-between text-xs text-slate-600">
+            <span class="font-semibold">Study Fee:</span>
+            <span id="rcpt-gross-fee" class="font-mono font-bold">₹0</span>
+          </div>
+          <div id="rcpt-discount-row" class="hidden flex items-center justify-between text-xs text-rose-600">
+            <span class="font-semibold">Discount Applied:</span>
+            <span id="rcpt-discount" class="font-mono font-bold">-₹0</span>
           </div>
           <div class="flex items-center justify-between pt-2 border-t border-slate-200 text-sm">
             <span class="font-black text-slate-900">Total Amount Paid:</span>
@@ -4184,10 +4208,14 @@
         if (found) tierMultiplier = Number(found.tier) || 1.0;
       }
 
-      const fee = Number(tariff.fee) || 2500;
+      const grossFee = Number(tariff.fee) || 2500;
+      const discount = 0;
+      const fee = Math.max(0, grossFee - discount);
       const docShare = Number(tariff.docShare) || 1000;
       const refShare = refDoc ? Math.round((Number(tariff.refShare) || 300) * tierMultiplier) : 0;
 
+      if (document.getElementById('in-gross-fee')) document.getElementById('in-gross-fee').value = grossFee;
+      if (document.getElementById('in-discount')) document.getElementById('in-discount').value = discount;
       document.getElementById('in-fee').value = fee;
       document.getElementById('in-docshare').value = docShare;
       document.getElementById('in-refshare').value = refShare;
@@ -4196,7 +4224,10 @@
     }
 
     function recalculateCustomSplit() {
-      const fee = Number(document.getElementById('in-fee').value) || 0;
+      const grossFee = Number(document.getElementById('in-gross-fee')?.value) || 0;
+      const discount = Math.max(0, Math.min(grossFee, Number(document.getElementById('in-discount')?.value) || 0));
+      const fee = Math.max(0, grossFee - discount);
+      document.getElementById('in-fee').value = fee;
       const docShare = Number(document.getElementById('in-docshare').value) || 0;
       const refShare = Number(document.getElementById('in-refshare').value) || 0;
       updateLiveCalculations(fee, docShare, refShare);
@@ -4248,7 +4279,9 @@
 
     async function handleIntakeSubmit(e) {
       e.preventDefault();
-      const fee = Number(document.getElementById('in-fee').value) || 0;
+      const grossFee = Number(document.getElementById('in-gross-fee')?.value) || Number(document.getElementById('in-fee').value) || 0;
+      const discount = Math.max(0, Math.min(grossFee, Number(document.getElementById('in-discount')?.value) || 0));
+      const fee = Math.max(0, grossFee - discount);
       const docShare = Number(document.getElementById('in-docshare').value) || 0;
       const refShare = Number(document.getElementById('in-refshare').value) || 0;
       const netLab = fee - docShare - refShare;
@@ -4275,6 +4308,8 @@
         reportingDoctor: reportingDoctor,
         modality: modality,
         templatePreset: concernKey,
+        grossFee: grossFee,
+        discount: discount,
         fee: fee,
         docShare: docShare,
         refShare: refShare,
@@ -4437,6 +4472,10 @@
         document.getElementById('modal-modality').value = p.modality;
         document.getElementById('modal-refdoc').value = p.refDoctor;
         if (p.reportingDoctor) document.getElementById('modal-reporting-doctor').value = p.reportingDoctor;
+        const pDiscount = Number(p.discount || 0);
+        const pGross = Number(p.grossFee || 0) > 0 ? Number(p.grossFee) : (Number(p.fee || 0) + pDiscount);
+        if (document.getElementById('modal-gross-fee')) document.getElementById('modal-gross-fee').value = pGross;
+        if (document.getElementById('modal-discount')) document.getElementById('modal-discount').value = pDiscount;
         document.getElementById('modal-fee').value = p.fee;
         document.getElementById('modal-docshare').value = p.docShare;
         document.getElementById('modal-refshare').value = p.refShare;
@@ -4468,9 +4507,18 @@
     function modalModalityChanged() {
       const mod = document.getElementById('modal-modality').value;
       const t = appState.tariffs[mod] || { fee: 2500, docShare: 1000, refShare: 300 };
+      if (document.getElementById('modal-gross-fee')) document.getElementById('modal-gross-fee').value = t.fee;
+      if (document.getElementById('modal-discount')) document.getElementById('modal-discount').value = 0;
       document.getElementById('modal-fee').value = t.fee;
       document.getElementById('modal-docshare').value = t.docShare;
       document.getElementById('modal-refshare').value = t.refShare;
+      modalCalcNet();
+    }
+
+    function modalCalcDiscount() {
+      const gross = Number(document.getElementById('modal-gross-fee')?.value) || 0;
+      const disc = Math.max(0, Math.min(gross, Number(document.getElementById('modal-discount')?.value) || 0));
+      document.getElementById('modal-fee').value = Math.max(0, gross - disc);
       modalCalcNet();
     }
 
@@ -4486,6 +4534,8 @@
       e.preventDefault();
       const id = document.getElementById('modal-patient-id').value;
       const fee = Number(document.getElementById('modal-fee').value) || 0;
+      const discount = Math.max(0, Number(document.getElementById('modal-discount')?.value) || 0);
+      const grossFee = Number(document.getElementById('modal-gross-fee')?.value) || (fee + discount);
       const docShare = Number(document.getElementById('modal-docshare').value) || 0;
       const refShare = Number(document.getElementById('modal-refshare').value) || 0;
       const netLab = fee - docShare - refShare;
@@ -4502,6 +4552,8 @@
         refDoctor: document.getElementById('modal-refdoc').value.trim() || 'Direct Self',
         reportingDoctor: document.getElementById('modal-reporting-doctor').value,
         modality: document.getElementById('modal-modality').value,
+        grossFee: grossFee,
+        discount: discount,
         fee: fee,
         docShare: docShare,
         refShare: refShare,
@@ -7324,6 +7376,10 @@
       const indEl = document.getElementById('rcpt-indication');
       const modEl = document.getElementById('rcpt-modality');
       const payEl = document.getElementById('rcpt-paymode');
+      const grossRow = document.getElementById('rcpt-gross-row');
+      const grossEl = document.getElementById('rcpt-gross-fee');
+      const discRow = document.getElementById('rcpt-discount-row');
+      const discEl = document.getElementById('rcpt-discount');
       const feeEl = document.getElementById('rcpt-fee');
       const stampEl = document.getElementById('rcpt-auth-stamp');
 
@@ -7338,6 +7394,17 @@
       if (indEl) indEl.innerText = patient.indication || 'Routine electrodiagnostic evaluation';
       if (modEl) modEl.innerText = `${patient.modality} Study`;
       if (payEl) payEl.innerText = patient.payMode || 'UPI / QR Scan';
+      const discAmt = Number(patient.discount || 0);
+      const grossAmt = Number(patient.grossFee || 0) > 0 ? Number(patient.grossFee) : (Number(patient.fee || 0) + discAmt);
+      if (discAmt > 0) {
+        if (grossRow) grossRow.classList.remove('hidden');
+        if (discRow) discRow.classList.remove('hidden');
+        if (grossEl) grossEl.innerText = `₹${grossAmt.toLocaleString('en-IN')}`;
+        if (discEl) discEl.innerText = `-₹${discAmt.toLocaleString('en-IN')}`;
+      } else {
+        if (grossRow) grossRow.classList.add('hidden');
+        if (discRow) discRow.classList.add('hidden');
+      }
       if (feeEl) feeEl.innerText = `₹${Number(patient.fee || 0).toLocaleString('en-IN')}`;
       if (stampEl) stampEl.innerText = `Ref: ${patient.id || 'NEXA-REC'} • Verified`;
     }
@@ -7367,6 +7434,8 @@
         refDoctor: document.getElementById('modal-refdoc')?.value || 'Direct Self',
         reportingDoctor: document.getElementById('modal-reporting-doctor')?.value || '',
         modality: document.getElementById('modal-modality')?.value || 'NCV',
+        grossFee: document.getElementById('modal-gross-fee')?.value || document.getElementById('modal-fee')?.value || '0',
+        discount: document.getElementById('modal-discount')?.value || '0',
         fee: document.getElementById('modal-fee')?.value || '0',
         payMode: 'Cash / UPI',
         indication: document.getElementById('modal-indication')?.value || ''

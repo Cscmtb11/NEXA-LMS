@@ -238,6 +238,8 @@ async function ensureD1Schema(db) {
   try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_by TEXT DEFAULT ''").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE patients ADD COLUMN approved_at TEXT DEFAULT ''").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE facility_settings ADD COLUMN auto_logout_minutes INTEGER NOT NULL DEFAULT 15").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE patients ADD COLUMN gross_fee REAL NOT NULL DEFAULT 0").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE patients ADD COLUMN discount REAL NOT NULL DEFAULT 0").run(); } catch (_) {}
 
   // Ensure default primary tenant
   const now = new Date().toISOString();
@@ -422,6 +424,8 @@ async function getFullState(db, userRole = null, tenantId = 'default') {
     refDoctor: p.ref_doctor,
     reportingDoctor: p.reporting_doctor,
     modality: p.modality,
+    grossFee: Number(p.gross_fee || 0) > 0 ? Number(p.gross_fee) : (Number(p.fee || 0) + Number(p.discount || 0)),
+    discount: Number(p.discount || 0),
     fee: p.fee,
     docShare: p.doc_share,
     refShare: p.ref_share,
@@ -1469,16 +1473,16 @@ export default {
             stmts.push(env.DB.prepare(`
               INSERT INTO patients (
                 id, tenant_id, token, date, name, age, gender, phone, address, technician, ref_doctor, reporting_doctor,
-                modality, fee, doc_share, ref_share, net_lab, pay_mode, indication,
+                modality, gross_fee, discount, fee, doc_share, ref_share, net_lab, pay_mode, indication,
                 report_title, lbl_param1, lbl_param2, lbl_sec1, lbl_sec2, lbl_sec3,
                 motor_sampled, sensory_sampled, motor_findings, sensory_findings, fwaves_findings, impression,
                 report_status, approved_by, approved_at, created_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 token=excluded.token, date=excluded.date, name=excluded.name, age=excluded.age,
                 gender=excluded.gender, phone=excluded.phone, address=excluded.address, technician=excluded.technician, ref_doctor=excluded.ref_doctor,
                 reporting_doctor=excluded.reporting_doctor, modality=excluded.modality,
-                fee=excluded.fee, doc_share=excluded.doc_share, ref_share=excluded.ref_share,
+                gross_fee=excluded.gross_fee, discount=excluded.discount, fee=excluded.fee, doc_share=excluded.doc_share, ref_share=excluded.ref_share,
                 net_lab=excluded.net_lab, pay_mode=excluded.pay_mode, indication=excluded.indication,
                 report_title=excluded.report_title, lbl_param1=excluded.lbl_param1, lbl_param2=excluded.lbl_param2,
                 lbl_sec1=excluded.lbl_sec1, lbl_sec2=excluded.lbl_sec2, lbl_sec3=excluded.lbl_sec3,
@@ -1490,7 +1494,7 @@ export default {
               pid, tenantId, String(p.token || '0'), String(p.date || now.split('T')[0]), String(p.name || 'Unnamed Patient'),
               Number(p.age) || 0, String(p.gender || 'Other'), String(p.phone || ''),
               String(p.address || ''), String(p.technician || 'Mr Murtaza Amin'), String(p.refDoctor || 'Self'), String(p.reportingDoctor || ''), String(p.modality || 'NCV'),
-              Number(p.fee) || 0, Number(p.docShare) || 0, Number(p.refShare) || 0, Number(p.netLab) || 0,
+              Number(p.grossFee != null ? p.grossFee : p.fee) || 0, Number(p.discount) || 0, Number(p.fee) || 0, Number(p.docShare) || 0, Number(p.refShare) || 0, Number(p.netLab) || 0,
               String(p.payMode || 'UPI / QR'), String(p.indication || ''), String(p.reportTitle || 'NERVE CONDUCTION STUDIES REPORT'),
               String(p.lblParam1 || ''), String(p.lblParam2 || ''), String(p.lblSec1 || ''), String(p.lblSec2 || ''), String(p.lblSec3 || ''),
               String(p.motorSampled || ''), String(p.sensorySampled || ''), String(p.motorFindings || ''), String(p.sensoryFindings || ''),
@@ -1607,16 +1611,16 @@ export default {
         await env.DB.prepare(`
           INSERT INTO patients (
             id, tenant_id, token, date, name, age, gender, phone, address, technician, ref_doctor, reporting_doctor,
-            modality, fee, doc_share, ref_share, net_lab, pay_mode, indication,
+            modality, gross_fee, discount, fee, doc_share, ref_share, net_lab, pay_mode, indication,
             report_title, lbl_param1, lbl_param2, lbl_sec1, lbl_sec2, lbl_sec3,
             motor_sampled, sensory_sampled, motor_findings, sensory_findings, fwaves_findings, impression,
             report_status, approved_by, approved_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             token=excluded.token, date=excluded.date, name=excluded.name, age=excluded.age,
             gender=excluded.gender, phone=excluded.phone, address=excluded.address, technician=excluded.technician, ref_doctor=excluded.ref_doctor,
             reporting_doctor=excluded.reporting_doctor, modality=excluded.modality,
-            fee=excluded.fee, doc_share=excluded.doc_share, ref_share=excluded.ref_share,
+            gross_fee=excluded.gross_fee, discount=excluded.discount, fee=excluded.fee, doc_share=excluded.doc_share, ref_share=excluded.ref_share,
             net_lab=excluded.net_lab, pay_mode=excluded.pay_mode, indication=excluded.indication,
             report_title=excluded.report_title, lbl_param1=excluded.lbl_param1, lbl_param2=excluded.lbl_param2,
             lbl_sec1=excluded.lbl_sec1, lbl_sec2=excluded.lbl_sec2, lbl_sec3=excluded.lbl_sec3,
@@ -1628,7 +1632,7 @@ export default {
           id, tenantId, String(p.token || '0'), String(p.date || now.split('T')[0]), String(p.name || 'Unnamed Patient'),
           Number(p.age) || 0, String(p.gender || 'Other'), String(p.phone || ''),
           String(p.address || ''), String(p.technician || 'Mr Murtaza Amin'), String(p.refDoctor || 'Self'), String(p.reportingDoctor || ''), String(p.modality || 'NCV'),
-          Number(p.fee) || 0, Number(p.docShare) || 0, Number(p.refShare) || 0, Number(p.netLab) || 0,
+          Number(p.grossFee != null ? p.grossFee : p.fee) || 0, Number(p.discount) || 0, Number(p.fee) || 0, Number(p.docShare) || 0, Number(p.refShare) || 0, Number(p.netLab) || 0,
           String(p.payMode || 'UPI / QR'), String(p.indication || ''), String(p.reportTitle || 'NERVE CONDUCTION STUDIES REPORT'),
           String(p.lblParam1 || ''), String(p.lblParam2 || ''), String(p.lblSec1 || ''), String(p.lblSec2 || ''), String(p.lblSec3 || ''),
           String(p.motorSampled || ''), String(p.sensorySampled || ''), String(p.motorFindings || ''), String(p.sensoryFindings || ''),
